@@ -150,6 +150,7 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
+  p->trace_mask = 0;
 }
 
 // Create a user page table for a given process,
@@ -282,6 +283,9 @@ fork(void)
 
   // Cause fork to return 0 in the child.
   np->trapframe->a0 = 0;
+
+  //Modify fork() (see kernel/proc.c) to copy the trace mask from the parent to the child process.
+  np->trace_mask = p->trace_mask;
 
   // increment reference counts on open file descriptors.
   for(i = 0; i < NOFILE; i++)
@@ -692,4 +696,28 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+
+uint64 
+acquire_freeproc_num(){
+
+  uint64 num = 0;
+  struct proc *p;
+  
+  // for (int i =0; i < NPROC;i++ )
+  // {
+  //   if( proc[i].state == UNUSED)
+  //   num++;
+  // }
+  
+  
+  for(p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if( p->state != UNUSED)
+    num++;
+    release(&p->lock);
+  }
+
+  return num;
+  
 }
