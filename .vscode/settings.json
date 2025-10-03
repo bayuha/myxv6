@@ -1,0 +1,7 @@
+{
+    "files.associations": {
+        "elf.h": "c",
+        "memlayout.h": "c",
+        "spinlock.h": "c"
+    }
+}
