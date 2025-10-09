@@ -253,6 +253,22 @@ growproc(int n)
   return 0;
 }
 
+int lazy_allco(uint64 va){
+  char *mem = kalloc();
+  struct proc *p = myproc();
+  //  if(va < PGROUNDDOWN(p->trapframe->sp) && va >= PGROUNDDOWN(p->trapframe->sp) - PGSIZE)
+  if(mem == 0){
+    return -1;
+  }
+  memset(mem, 0, PGSIZE);
+  va = PGROUNDDOWN(va);
+  if(mappages(p->pagetable, va, PGSIZE, (uint64)mem, PTE_W|PTE_X|PTE_R|PTE_U) != 0){
+    kfree(mem);
+    return -1;
+  }
+  return 0;
+}
+
 // Create a new process, copying the parent.
 // Sets up child kernel stack to return as if from fork() system call.
 int
