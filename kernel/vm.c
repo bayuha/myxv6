@@ -159,6 +159,7 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
     if(*pte & PTE_V)
       panic("remap");
     *pte = PA2PTE(pa) | perm | PTE_V;
+
     if(a == last)
       break;
     a += PGSIZE;
@@ -311,7 +312,6 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
   pte_t *pte;
   uint64 pa, i;
   uint flags;
-  char *mem;
 
   for(i = 0; i < sz; i += PGSIZE){
     if((pte = walk(old, i, 0)) == 0)
@@ -319,20 +319,17 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
     if((*pte & PTE_V) == 0)
       panic("uvmcopy: page not present");
     pa = PTE2PA(*pte);
+    
+    *pte &= ~PTE_W;
+    *pte |= PTE_COW;
     flags = PTE_FLAGS(*pte);
-    if((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
-      kfree(mem);
-      goto err;
+    if(mappages(new, i, PGSIZE, pa, flags) != 0){
+      return -1;
     }
+    incr((void *)pa);
   }
   return 0;
 
- err:
-  uvmunmap(new, 0, i / PGSIZE, 1);
-  return -1;
 }
 
 // mark a PTE invalid for user access.
@@ -355,10 +352,16 @@ int
 copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 {
   uint64 n, va0, pa0;
-
+  
   while(len > 0){
     va0 = PGROUNDDOWN(dstva);
-    pa0 = walkaddr(pagetable, va0);
+    
+    if(iscowpagefault(pagetable,va0)){
+      if(cowallco(pagetable,va0) < 0){
+        printf("copyout():coeallco failed\n");
+        return -1;
+      }
+    }pa0 = walkaddr(pagetable, va0);
     if(pa0 == 0)
       return -1;
     n = PGSIZE - (dstva - va0);
@@ -439,4 +442,53 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
   } else {
     return -1;
   }
+}
+
+int iscowpagefault(pagetable_t pagetable, uint64 va){
+  if(va>=MAXVA)
+    return 0;
+  va=PGROUNDDOWN(va);
+  pte_t *pte = walk(pagetable, va, 0);
+  if(pte == 0)
+    return 0;
+  if((*pte & PTE_V) == 0)
+    return 0;
+  if((*pte & PTE_U) == 0)
+    return 0;
+  if(*pte & PTE_COW)
+    return 1;
+  return 0;
+}
+
+uint64 cowallco(pagetable_t pagetable, uint64 va){
+  pte_t *pte;
+  char *mem; 
+  uint64 pa;
+  uint flags;
+  va =PGROUNDDOWN(va);
+
+  if((pte = walk(pagetable, va, 0)) == 0){
+    panic("uvmcopy: pte should exist");
+    return -1;
+  }
+  pa = PTE2PA(*pte);
+  
+  *pte &= ~(PTE_COW);
+  *pte |= PTE_W;
+  flags = PTE_FLAGS(*pte);
+  if((mem = kalloc()) == 0)
+    goto err;
+
+  memmove(mem, (char*)pa, PGSIZE);
+  uvmunmap(pagetable, va, 1, 1);
+  if(mappages(pagetable, va, PGSIZE, (uint64)mem, flags) != 0){
+    kfree(mem);
+    goto err;
+  }
+
+  return 0;
+
+  err:
+  // uvmunmap(pagetable, va, 1, 1);
+   return -1;
 }
