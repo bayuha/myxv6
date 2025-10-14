@@ -30,7 +30,10 @@ barrier()
   // Block until all threads have called barrier() and
   // then increment bstate.round.
   //
-  
+  // 在cond上进入睡眠，释放锁mutex，在醒来时重新获取
+  pthread_cond_wait(&cond, &mutex);
+  // 唤醒睡在cond的所有线程
+  pthread_cond_broadcast(&cond);
 }
 
 static void *
