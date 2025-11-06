@@ -375,29 +375,55 @@ iunlockput(struct inode *ip)
 // Return the disk block address of the nth block in inode ip.
 // If there is no such block, bmap allocates one.
 static uint
-bmap(struct inode *ip, uint bn)
+bmap(struct inode *ip, uint bn)//ip - inode指针，bn - 文件内的逻辑块号（从0开始）
 {
   uint addr, *a;
-  struct buf *bp;
+  struct buf *bp,*bp2;
 
-  if(bn < NDIRECT){
+  if(bn < NDIRECT){//NDIRECT：直接块的数量
     if((addr = ip->addrs[bn]) == 0)
       ip->addrs[bn] = addr = balloc(ip->dev);
     return addr;
   }
-  bn -= NDIRECT;
+  bn -= NDIRECT;//减去直接块数量，现在 bn 表示在间接块中的索引（0-255）
 
-  if(bn < NINDIRECT){
+  if(bn < NINDIRECT){//NINDIRECT：一个间接块能包含的指针数（1024/4 = 256）
     // Load indirect block, allocating if necessary.
-    if((addr = ip->addrs[NDIRECT]) == 0)
+    if((addr = ip->addrs[NDIRECT]) == 0)//检查inode的第12个指针（间接块指针）是否已分配
       ip->addrs[NDIRECT] = addr = balloc(ip->dev);
-    bp = bread(ip->dev, addr);
+    bp = bread(ip->dev, addr);//从磁盘读取间接块到内存缓冲区
     a = (uint*)bp->data;
     if((addr = a[bn]) == 0){
       a[bn] = addr = balloc(ip->dev);
       log_write(bp);
     }
     brelse(bp);
+    return addr;
+  }
+
+  bn -= NINDIRECT;
+
+  if(bn < NDINDIRECT){
+    //读出二级间接块
+    if((addr = ip->addrs[NDIRECT+1]) == 0)//检查inode的第13个指针（间接块指针）是否已分配
+      ip->addrs[NDIRECT+1] = addr = balloc(ip->dev);
+    bp = bread(ip->dev, addr);//从磁盘读取间接块到内存缓冲区
+    a = (uint*)bp->data;
+    //从二级间接块的数据a中读出一级间接块
+    if((addr = a[bn/NINDIRECT]) == 0){
+      a[bn/NINDIRECT] = addr = balloc(ip->dev);
+      log_write(bp);
+    }
+    brelse(bp);
+
+    bp2 = bread(ip->dev, addr);//从磁盘读取间接块到内存缓冲区
+    a = (uint*)bp2->data;
+    //从一级间接块的数据a中读出直接接块
+    if((addr = a[bn%NINDIRECT]) == 0){
+      a[bn%NINDIRECT] = addr = balloc(ip->dev);
+      log_write(bp2);
+    }
+    brelse(bp2);
     return addr;
   }
 
@@ -410,8 +436,8 @@ void
 itrunc(struct inode *ip)
 {
   int i, j;
-  struct buf *bp;
-  uint *a;
+  struct buf *bp,*bp1;
+  uint *a,*a1;
 
   for(i = 0; i < NDIRECT; i++){
     if(ip->addrs[i]){
@@ -431,6 +457,32 @@ itrunc(struct inode *ip)
     bfree(ip->dev, ip->addrs[NDIRECT]);
     ip->addrs[NDIRECT] = 0;
   }
+
+  //二级
+  if(ip->addrs[NDIRECT+1]){
+    bp = bread(ip->dev, ip->addrs[NDIRECT+1]);
+    a = (uint*)bp->data;
+  
+    //一级
+    for(j = 0; j < NINDIRECT; j++){
+      if(a[j]){
+        bp1 = bread(ip->dev, a[j]);
+        a1 = (uint*)bp1->data;
+        for(i = 0; i < NINDIRECT; i++){
+          if(a1[i])//直接
+            bfree(ip->dev, a1[i]);
+        }
+        brelse(bp1);
+        bfree(ip->dev, a[j]);
+        
+      }  
+    }
+
+    brelse(bp);
+    bfree(ip->dev, ip->addrs[NDIRECT+1]);
+    ip->addrs[NDIRECT+1] = 0;
+  }
+
 
   ip->size = 0;
   iupdate(ip);
