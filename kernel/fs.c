@@ -379,14 +379,13 @@ bmap(struct inode *ip, uint bn)//ip - inode指针，bn - 文件内的逻辑块�
 {
   uint addr, *a;
   struct buf *bp,*bp2;
-
   if(bn < NDIRECT){//NDIRECT：直接块的数量
     if((addr = ip->addrs[bn]) == 0)
       ip->addrs[bn] = addr = balloc(ip->dev);
     return addr;
   }
   bn -= NDIRECT;//减去直接块数量，现在 bn 表示在间接块中的索引（0-255）
-
+  
   if(bn < NINDIRECT){//NINDIRECT：一个间接块能包含的指针数（1024/4 = 256）
     // Load indirect block, allocating if necessary.
     if((addr = ip->addrs[NDIRECT]) == 0)//检查inode的第12个指针（间接块指针）是否已分配
@@ -403,6 +402,7 @@ bmap(struct inode *ip, uint bn)//ip - inode指针，bn - 文件内的逻辑块�
 
   bn -= NINDIRECT;
 
+  
   if(bn < NDINDIRECT){
     //读出二级间接块
     if((addr = ip->addrs[NDIRECT+1]) == 0)//检查inode的第13个指针（间接块指针）是否已分配
